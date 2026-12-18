@@ -38,12 +38,50 @@ export interface ErrorEvent {
   message: string;
 }
 
+export type CallStateName =
+  | 'ringing'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting';
+
+export type Facing = 'front' | 'back';
+
+export interface IncomingCallEvent {
+  peerName: string;
+  ip?: string;
+}
+
+export interface CallStateEvent {
+  state: CallStateName;
+}
+
+export interface CallRejectedEvent {
+  reason?: string;
+}
+
+export interface CallEndedEvent {
+  reason: string;
+}
+
+export interface MediaStateEvent {
+  mic: boolean;
+  camera: boolean;
+  facing: Facing;
+  remoteVideo: boolean;
+}
+
 export interface PeerCallEventMap {
   serverState: ServerStateEvent;
   hostFound: HostFoundEvent;
   hostLost: HostLostEvent;
   connectionState: ConnectionStateEvent;
   error: ErrorEvent;
+  incomingCall: IncomingCallEvent;
+  callAccepted: Record<string, never>;
+  callRejected: CallRejectedEvent;
+  callState: CallStateEvent;
+  callEnded: CallEndedEvent;
+  mediaState: MediaStateEvent;
 }
 
 export type PeerCallHandlers = {
@@ -57,4 +95,13 @@ export interface PeerCallNativeModule {
   stopDiscovery(): Promise<void>;
   connectToHost(ip: string, port: number, roomId: string): Promise<void>;
   disconnect(): Promise<void>;
+  startLocalPreview(): Promise<void>;
+  stopLocalPreview(): Promise<void>;
+  startVideoCall(): Promise<void>;
+  acceptCall(): Promise<void>;
+  rejectCall(): Promise<void>;
+  endCall(): Promise<void>;
+  switchCamera(): Promise<Facing>;
+  toggleMicrophone(): Promise<MediaStateEvent>;
+  toggleCamera(): Promise<MediaStateEvent>;
 }

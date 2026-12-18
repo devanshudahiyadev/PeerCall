@@ -29,6 +29,9 @@ class LineConnection(private val socket: Socket) {
   private val writeLock = Any()
   private val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
 
+  val remoteIp: String?
+    get() = (socket.remoteSocketAddress as? java.net.InetSocketAddress)?.address?.hostAddress
+
   @Volatile private var lastInbound = SystemClock.elapsedRealtime()
 
   fun start() {

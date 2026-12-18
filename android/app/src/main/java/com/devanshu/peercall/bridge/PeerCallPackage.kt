@@ -10,5 +10,5 @@ class PeerCallPackage : ReactPackage {
     listOf(PeerCallModule(reactContext))
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
-    emptyList()
+    listOf(VideoViewManager())
 }
