@@ -45,6 +45,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   connect_failed:
     'Could not reach the host. Check the address and that both phones share a network.',
   no_network: 'Not connected to Wi-Fi or a hotspot.',
+  PERMISSION_DENIED:
+    'Camera or microphone is not available. Check permissions and that no other app is using the camera.',
 };
 
 export const errorMessage = (error: ErrorEvent): string =>

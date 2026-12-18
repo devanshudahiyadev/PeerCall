@@ -1,5 +1,6 @@
 package com.devanshu.peercall.signaling
 
+import android.os.SystemClock
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -25,6 +26,10 @@ class SignalingServer(private val hostName: String) {
   private var roomId = ""
   private var peer: LineConnection? = null
   private var peerClientId: String? = null
+
+  // A client whose connection died (no clean close) keeps its place while it reconnects.
+  private var reservedClientId: String? = null
+  private var reservedUntil = 0L
 
   fun start(): Started {
     check(serverSocket == null) { "already started" }
@@ -100,11 +105,15 @@ class SignalingServer(private val hostName: String) {
     val busy: Boolean
     val replaced: LineConnection?
     synchronized(lock) {
-      busy = peer != null && peerClientId != join.clientId
+      val held = reservedClientId != null &&
+        reservedClientId != join.clientId &&
+        SystemClock.elapsedRealtime() < reservedUntil
+      busy = (peer != null && peerClientId != join.clientId) || (peer == null && held)
       replaced = if (busy || peer === conn) null else peer
       if (!busy) {
         peer = conn
         peerClientId = join.clientId
+        reservedClientId = null
       }
     }
     if (busy) return reject(conn, "room_busy")
@@ -125,6 +134,10 @@ class SignalingServer(private val hostName: String) {
   private fun onConnectionClosed(conn: LineConnection, reason: String) {
     val wasPeer = synchronized(lock) {
       if (peer === conn) {
+        if (reason in DEAD_CONNECTION_REASONS) {
+          reservedClientId = peerClientId
+          reservedUntil = SystemClock.elapsedRealtime() + RESERVE_MS
+        }
         peer = null
         peerClientId = null
         true
@@ -149,5 +162,7 @@ class SignalingServer(private val hostName: String) {
     const val ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     const val JOIN_TIMEOUT_MS = 5_000L
     const val REJECT_LINGER_MS = 300L
+    const val RESERVE_MS = 30_000L
+    val DEAD_CONNECTION_REASONS = setOf("timeout", "error")
   }
 }

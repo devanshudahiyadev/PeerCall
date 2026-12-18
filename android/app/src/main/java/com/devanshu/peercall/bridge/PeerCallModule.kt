@@ -36,6 +36,8 @@ class PeerCallModule(private val reactContext: ReactApplicationContext) :
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private var running: RunningServer? = null
 
+  @Volatile private var peerLabel: String? = null
+
   private val nsd = NsdHelper(reactContext).apply {
     onHostFound = { emit("hostFound", mapOf("name" to it.name, "ip" to it.ip, "port" to it.port, "roomId" to it.roomId)) }
     onHostLost = { emit("hostLost", mapOf("name" to it)) }
@@ -44,6 +46,7 @@ class PeerCallModule(private val reactContext: ReactApplicationContext) :
 
   private val client = SignalingClient(Build.MODEL).apply {
     onState = { state, attempt, peerName ->
+      if (peerName != null) peerLabel = peerName
       emit("connectionState", mapOf("state" to state, "attempt" to attempt, "peerName" to peerName))
       when (state) {
         SignalingClient.State.CONNECTED -> coordinator.onSignalingState(true)
@@ -66,6 +69,8 @@ class PeerCallModule(private val reactContext: ReactApplicationContext) :
 
     override fun peerIp(): String? = running?.server?.peerIp()
 
+    override fun peerName(): String? = peerLabel
+
     override fun setKeepScreenOn(on: Boolean) {
       reactContext.currentActivity?.runOnUiThread {
         val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -76,7 +81,12 @@ class PeerCallModule(private val reactContext: ReactApplicationContext) :
 
   private val connectivity = reactContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
   private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
-    override fun onAvailable(network: Network) = client.networkAvailable()
+    override fun onAvailable(network: Network) {
+      client.networkAvailable()
+      coordinator.onNetworkAvailable()
+    }
+
+    override fun onLost(network: Network) = coordinator.onNetworkLost()
   }
 
   init {
@@ -203,6 +213,7 @@ class PeerCallModule(private val reactContext: ReactApplicationContext) :
     coordinator.role = CallCoordinator.Role.HOST
     val server = SignalingServer(Build.MODEL).apply {
       onPeerConnected = { name ->
+        peerLabel = name
         emit("connectionState", mapOf("state" to "connected", "peerName" to name))
         coordinator.onSignalingState(true)
       }

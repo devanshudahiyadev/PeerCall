@@ -1,7 +1,11 @@
 package com.devanshu.peercall.call
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraAccessException
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.devanshu.peercall.signaling.SignalingMessage
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +25,7 @@ class CallCoordinator(private val context: Context, private val sink: Sink) : Ca
     fun send(message: SignalingMessage): Boolean
     fun peerIp(): String?
     fun setKeepScreenOn(on: Boolean)
+    fun peerName(): String?
   }
 
   enum class Role { NONE, HOST, CLIENT }
@@ -40,10 +45,17 @@ class CallCoordinator(private val context: Context, private val sink: Sink) : Ca
   private var previewActive = false
   private var remoteVideo = true
   private var signalingUp = true
+  private var serviceRunning = false
+
+  init {
+    CallService.onEndRequested = {
+      scope.launch { if (phase != Phase.IDLE) finish("hangup", notifyPeer = true) }
+    }
+  }
 
   suspend fun startPreview() = withContext(dispatcher) {
     previewActive = true
-    ensureMedia()
+    permissionGuard { ensureMedia() }
     emitMediaState()
   }
 
@@ -55,7 +67,7 @@ class CallCoordinator(private val context: Context, private val sink: Sink) : Ca
   suspend fun startVideoCall() = withContext(dispatcher) {
     check(role == Role.CLIENT) { "not_client" }
     check(phase == Phase.IDLE) { "busy" }
-    ensureMedia()
+    permissionGuard { ensureMedia() }
     if (!sink.send(SignalingMessage.CallRequest(Build.MODEL))) throw IllegalStateException("not_connected")
     phase = Phase.RINGING_OUT
     emitState("ringing")
@@ -64,7 +76,15 @@ class CallCoordinator(private val context: Context, private val sink: Sink) : Ca
 
   suspend fun acceptCall() = withContext(dispatcher) {
     check(phase == Phase.RINGING_IN) { "no_incoming_call" }
-    ensureMedia()
+    try {
+      permissionGuard { ensureMedia() }
+    } catch (e: Exception) {
+      // Tell the caller instead of leaving them ringing.
+      sink.send(SignalingMessage.CallReject("error"))
+      phase = Phase.IDLE
+      sink.emit("callEnded", mapOf("reason" to "error"))
+      throw e
+    }
     if (!sink.send(SignalingMessage.CallAccept)) throw IllegalStateException("not_connected")
     beginCall(offerer = false)
   }
@@ -115,12 +135,36 @@ class CallCoordinator(private val context: Context, private val sink: Sink) : Ca
     scope.launch { if (phase != Phase.IDLE) finish(reason, notifyPeer = false) }
   }
 
+  /** App went to the background: free the camera, keep the audio running during a call. */
   fun pause() {
-    scope.launch { media?.pause() }
+    scope.launch {
+      when (phase) {
+        Phase.IDLE -> {
+          previewActive = false
+          releaseMedia()
+        }
+        Phase.ACTIVE -> {
+          media?.pause()
+          manager?.sendMediaState(videoOverride = false)
+        }
+        else -> media?.pause()
+      }
+    }
   }
 
   fun resume() {
-    scope.launch { media?.resume() }
+    scope.launch {
+      media?.resume()
+      if (phase == Phase.ACTIVE) manager?.sendMediaState()
+    }
+  }
+
+  fun onNetworkLost() {
+    scope.launch { manager?.onNetworkState(false) }
+  }
+
+  fun onNetworkAvailable() {
+    scope.launch { manager?.onNetworkState(true) }
   }
 
   /** Ends any call and stops the coordinator thread. */
@@ -128,13 +172,23 @@ class CallCoordinator(private val context: Context, private val sink: Sink) : Ca
     scope.launch {
       if (phase != Phase.IDLE) finish("hangup", notifyPeer = true)
       releaseMedia()
+      audio.stop()
+      CallService.stop(context)
+      CallService.onEndRequested = null
       scope.cancel()
       executor.shutdown()
     }
   }
 
   override fun onState(state: String) {
-    scope.launch { if (phase == Phase.ACTIVE) emitState(state) }
+    scope.launch {
+      if (phase != Phase.ACTIVE) return@launch
+      emitState(state)
+      if (state == "connected" && !serviceRunning) {
+        serviceRunning = true
+        CallService.start(context, sink.peerName() ?: "peer")
+      }
+    }
   }
 
   override fun onRemoteMedia(mic: Boolean, camera: Boolean) {
@@ -195,13 +249,39 @@ class CallCoordinator(private val context: Context, private val sink: Sink) : Ca
     manager = null
     releaseMedia()
     audio.stop()
+    CallService.stop(context)
+    serviceRunning = false
     sink.setKeepScreenOn(false)
     previewActive = false
     sink.emit("callEnded", mapOf("reason" to reason))
   }
 
   private fun ensureMedia() {
-    if (media == null) media = LocalMedia(context)
+    if (media != null) return
+    if (!hasPermission(Manifest.permission.CAMERA) || !hasPermission(Manifest.permission.RECORD_AUDIO)) {
+      throw SecurityException("Camera or microphone permission is not granted")
+    }
+    media = LocalMedia(context) { description -> scope.launch { handleCameraError(description) } }
+  }
+
+  private fun hasPermission(permission: String) =
+    ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+  /** Reports permission/camera failures to JS as PERMISSION_DENIED before rethrowing. */
+  private inline fun <T> permissionGuard(block: () -> T): T = try {
+    block()
+  } catch (e: Exception) {
+    if (e is SecurityException || e is CameraAccessException) {
+      sink.emit("error", mapOf("code" to "PERMISSION_DENIED", "message" to (e.message ?: "Camera unavailable")))
+    }
+    throw e
+  }
+
+  private fun handleCameraError(description: String) {
+    if (media == null) return
+    sink.emit("error", mapOf("code" to "PERMISSION_DENIED", "message" to "Camera unavailable: $description"))
+    if (phase != Phase.IDLE) finish("error", notifyPeer = true) else releaseMedia()
+    previewActive = false
   }
 
   private fun releaseMedia() {

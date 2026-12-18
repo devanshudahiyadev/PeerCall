@@ -17,7 +17,10 @@ import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 
 /** Camera + microphone. The constructor opens the camera and throws if that fails. */
-class LocalMedia(private val context: Context) {
+class LocalMedia(
+  private val context: Context,
+  private val onCameraError: (String) -> Unit = {},
+) {
   val audioTrack: AudioTrack
   val videoTrack: VideoTrack
 
@@ -29,9 +32,18 @@ class LocalMedia(private val context: Context) {
     private set
 
   private val lock = Any()
+  private val cameraEvents = object : CameraVideoCapturer.CameraEventsHandler {
+    override fun onCameraError(errorDescription: String) = reportCameraFailure(errorDescription)
+    override fun onCameraDisconnected() = reportCameraFailure("camera disconnected")
+    override fun onCameraFreezed(errorDescription: String) = Unit
+    override fun onCameraOpening(cameraName: String) = Unit
+    override fun onFirstFrameAvailable() = Unit
+    override fun onCameraClosed() = Unit
+  }
   private var released = false
   private var capturing = false
-  private var paused = false
+  @Volatile var paused = false
+    private set
   private val capturer: CameraVideoCapturer
   private val textureHelper: SurfaceTextureHelper
   private val videoSource: VideoSource
@@ -45,7 +57,7 @@ class LocalMedia(private val context: Context) {
       ?: enumerator.deviceNames.firstOrNull()
       ?: throw IllegalStateException("No camera available")
     facing = if (enumerator.isFrontFacing(device)) "front" else "back"
-    capturer = enumerator.createCapturer(device, null) ?: throw IllegalStateException("Cannot open camera $device")
+    capturer = enumerator.createCapturer(device, cameraEvents) ?: throw IllegalStateException("Cannot open camera $device")
     textureHelper = SurfaceTextureHelper.create("PeerCallCapture", RtcEnvironment.eglBase.eglBaseContext)
     videoSource = factory.createVideoSource(capturer.isScreencast)
     audioSource = factory.createAudioSource(MediaConstraints())
@@ -108,6 +120,10 @@ class LocalMedia(private val context: Context) {
     audioTrack.dispose()
     audioSource.dispose()
     textureHelper.dispose()
+  }
+
+  private fun reportCameraFailure(description: String) {
+    if (!released) onCameraError(description)
   }
 
   private fun startCapture() {

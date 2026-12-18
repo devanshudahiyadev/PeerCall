@@ -1,6 +1,7 @@
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import { usePermissions } from '../../hooks/usePermissions';
 import type { RootStackParamList } from '../../navigation/types';
 import { PeerCall } from '../../native/PeerCallNative';
@@ -12,6 +13,7 @@ export function useClientRoom(
   navigation: NativeStackNavigationProp<RootStackParamList, 'ClientRoom'>,
 ) {
   const permissions = usePermissions();
+  const isFocused = useIsFocused();
   const target = useCallStore(s => s.clientTarget);
   const peerName = useCallStore(s => s.peerName);
   const connectionState = useCallStore(s => s.connectionState);
@@ -36,6 +38,19 @@ export function useClientRoom(
     }, [permissions.granted]),
   );
 
+  // Native frees the camera when the app is backgrounded; bring the preview back on return.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active' && isFocused && permissions.granted) {
+        PeerCall.startLocalPreview().then(
+          () => setPreviewing(true),
+          () => setPreviewing(false),
+        );
+      }
+    });
+    return () => subscription.remove();
+  }, [isFocused, permissions.granted]);
+
   // The client gave up reconnecting: back to Join, which shows the error.
   useEffect(() => {
     if (connectionState === 'failed') navigation.goBack();
@@ -44,7 +59,7 @@ export function useClientRoom(
   const startCall = async () => {
     setCallError(null);
     if (!permissions.granted && !(await permissions.request())) {
-      navigation.navigate('Permissions', { next: 'ClientRoom' });
+      navigation.navigate('Permissions', { next: 'Back' });
       return;
     }
     PeerCall.startVideoCall().catch((e: Error) => setCallError(e.message));

@@ -9,23 +9,26 @@ export function PermissionsScreen({
   route,
 }: ScreenProps<'Permissions'>) {
   const permissions = usePermissions();
-  const { next } = route.params;
+  const { next, unavailable } = route.params;
 
   // Granted (by prompt or in Settings, re-checked when the app comes back): carry on.
   useEffect(() => {
-    if (!permissions.granted) return;
+    if (!permissions.granted || unavailable) return;
     if (next === 'HostLobby') {
       navigation.replace('HostLobby');
     } else {
       navigation.goBack();
     }
-  }, [permissions.granted, next, navigation]);
+  }, [permissions.granted, next, unavailable, navigation]);
 
   return (
     <PermissionsView
       statuses={permissions.statuses}
       onOpenSettings={() => Linking.openSettings()}
-      onTryAgain={() => permissions.request()}
+      unavailable={!!unavailable && permissions.granted}
+      onTryAgain={() =>
+        unavailable ? navigation.goBack() : permissions.request()
+      }
     />
   );
 }
