@@ -1,17 +1,22 @@
 package com.devanshu.peercall.call
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.util.Log
+import androidx.core.content.ContextCompat
 
 /**
  * Call audio routing. Losing focus (e.g. an incoming phone call) mutes the mic through
  * [setMicEnabled]; regaining it restores whatever the mic state was before.
  */
 class AudioController(
-  context: Context,
+  private val context: Context,
   private val isMicEnabled: () -> Boolean,
   private val setMicEnabled: (Boolean) -> Unit,
 ) {
@@ -20,7 +25,18 @@ class AudioController(
   private var started = false
   private var micBeforeLoss: Boolean? = null
 
+  // Unplugging a headset would otherwise drop the call audio to the earpiece.
+  private val noisyReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+        Log.i(TAG, "audio becoming noisy: keeping speaker")
+        setSpeaker(true)
+      }
+    }
+  }
+
   private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+    Log.i(TAG, "audio focus change: $change")
     when (change) {
       AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
         if (micBeforeLoss == null) micBeforeLoss = isMicEnabled()
@@ -52,6 +68,12 @@ class AudioController(
     }
     audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
     setSpeaker(true)
+    ContextCompat.registerReceiver(
+      context,
+      noisyReceiver,
+      IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+      ContextCompat.RECEIVER_NOT_EXPORTED,
+    )
   }
 
   @Suppress("DEPRECATION")
@@ -59,6 +81,10 @@ class AudioController(
     if (!started) return
     started = false
     micBeforeLoss = null
+    try {
+      context.unregisterReceiver(noisyReceiver)
+    } catch (_: IllegalArgumentException) {
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
       focusRequest = null
@@ -67,6 +93,10 @@ class AudioController(
     }
     audioManager.mode = AudioManager.MODE_NORMAL
     setSpeaker(false)
+  }
+
+  private companion object {
+    const val TAG = "PeerCall"
   }
 
   @Suppress("DEPRECATION")

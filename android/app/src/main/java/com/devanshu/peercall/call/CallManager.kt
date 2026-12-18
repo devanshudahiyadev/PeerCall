@@ -52,6 +52,7 @@ class CallManager(
   private val pendingIce = ArrayList<IceCandidate>()
   private var remoteDescriptionSet = false
   private var iceUp = true
+  private var networkUp = true
   private var graceJob: Job? = null
 
   init {
@@ -86,8 +87,23 @@ class CallManager(
     if (up && isClient && !iceUp) restartIce()
   }
 
-  fun sendMediaState() = submit {
-    signaling.send(SignalingMessage.MediaState(media.micEnabled, media.cameraEnabled))
+  fun onNetworkState(up: Boolean) = submit {
+    networkUp = up
+    if (!up) events.onState("reconnecting")
+    evaluateGrace()
+    if (up) {
+      if (iceUp && signalingUp) {
+        events.onState("connected")
+      } else if (isClient && signalingUp && !iceUp) {
+        restartIce()
+      }
+    }
+  }
+
+  /** Tells the peer our camera state. [videoOverride] = false while the app is in the background. */
+  fun sendMediaState(videoOverride: Boolean? = null) = submit {
+    val video = videoOverride ?: (media.cameraEnabled && !media.paused)
+    signaling.send(SignalingMessage.MediaState(media.micEnabled, video))
   }
 
   /** Idempotent. Also releases [media]. */
@@ -103,6 +119,7 @@ class CallManager(
     pc = null
     media.release()
     executor.shutdown()
+    Log.i(TAG, "resources released")
   }
 
   private fun submit(op: suspend () -> Unit) {
@@ -197,9 +214,9 @@ class CallManager(
     }
   }
 
-  /** Runs one 20s timer while either signaling or ICE is down; cancelled when both are back. */
+  /** Runs one 20s timer while signaling, ICE or the network is down; cancelled when all are back. */
   private fun evaluateGrace() {
-    if (signalingUp && iceUp) {
+    if (signalingUp && iceUp && networkUp) {
       graceJob?.cancel()
       graceJob = null
     } else if (graceJob == null) {
@@ -235,7 +252,7 @@ class CallManager(
   }
 
   private companion object {
-    const val TAG = "CallManager"
+    const val TAG = "PeerCall"
     const val STREAM_ID = "peercall"
     const val GRACE_MS = 20_000L
   }

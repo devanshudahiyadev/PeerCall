@@ -1,5 +1,5 @@
 import Clipboard from '@react-native-clipboard/clipboard';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, radius, spacing, typography } from '../theme/tokens';
 import { Icon } from './Icon';
@@ -15,11 +15,17 @@ interface InfoRowProps {
 
 export function InfoRow({ label, value, large, copyable }: InfoRowProps) {
   const [copied, setCopied] = useState(false);
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+
+  useEffect(() => () => clearTimeout(resetTimer.current), []);
 
   const copy = () => {
     Clipboard.setString(value);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    clearTimeout(resetTimer.current);
+    resetTimer.current = setTimeout(() => setCopied(false), 1500);
   };
 
   return (

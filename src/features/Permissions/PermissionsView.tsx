@@ -13,6 +13,8 @@ import { styles } from './Permissions.styles';
 
 interface PermissionsViewProps {
   statuses: PermissionStatuses;
+  /** Permissions are granted but the camera or microphone could not be used. */
+  unavailable: boolean;
   onOpenSettings: () => void;
   onTryAgain: () => void;
 }
@@ -35,6 +37,7 @@ const ROWS = ['camera', 'microphone'] as const;
 
 export function PermissionsView({
   statuses,
+  unavailable,
   onOpenSettings,
   onTryAgain,
 }: PermissionsViewProps) {
@@ -45,11 +48,14 @@ export function PermissionsView({
           <Icon name="video" color={colors.danger} size={32} />
         </View>
         <Text style={styles.title} accessibilityRole="header">
-          Camera and microphone needed
+          {unavailable
+            ? 'Camera or microphone unavailable'
+            : 'Camera and microphone needed'}
         </Text>
         <Text style={styles.body}>
-          PeerCall needs both to make a video call. Access was denied — allow it
-          in Settings, then come back here.
+          {unavailable
+            ? 'PeerCall could not use the camera or microphone. Another app may be using it, or access is restricted on this device.'
+            : 'PeerCall needs both to make a video call. Access was denied — allow it in Settings, then come back here.'}
         </Text>
         <View style={styles.list}>
           {ROWS.map((key, index) => (

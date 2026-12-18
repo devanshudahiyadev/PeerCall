@@ -17,6 +17,21 @@ export function CallRouter({ ready }: { ready: boolean }) {
   const callState = useCallStore(s => s.callState);
   const hasIncoming = useCallStore(s => s.incoming !== null);
   const phase = getCallPhase(callState, hasIncoming);
+  const permissionDenied = useCallStore(
+    s => s.lastError?.code === 'PERMISSION_DENIED',
+  );
+
+  // Native could not use the camera or microphone: send the user to the Permissions screen.
+  useEffect(() => {
+    if (!ready || !permissionDenied || !navigationRef.isReady()) return;
+    useCallStore.getState().clearError();
+    if (navigationRef.getCurrentRoute()?.name !== 'Permissions') {
+      navigationRef.navigate('Permissions', {
+        next: 'Back',
+        unavailable: true,
+      });
+    }
+  }, [permissionDenied, ready]);
 
   useEffect(() => {
     if (!ready || !navigationRef.isReady()) return;
