@@ -1,3 +1,19 @@
+# PeerCall
+
+Local peer-to-peer video calls between two Android phones on the same Wi-Fi or hotspot. No cloud, no STUN/TURN, no server.
+
+## Release build (v1.0)
+
+```sh
+cd android && ./gradlew assembleRelease
+# output: android/app/build/outputs/apk/release/app-release.apk
+adb -s <device-id> install -r app/build/outputs/apk/release/app-release.apk
+```
+
+> **Signing:** the React Native template signs the `release` build type with the **debug keystore** (`android/app/debug.keystore`, see `android/app/build.gradle`). That is fine for testing and sideloading on your own phones, but the APK is not suitable for the Play Store. Create a real keystore and a release `signingConfig` before publishing.
+
+The release APK bundles the JS (no Metro needed) and contains all ABIs, so it is large (about 110 MB). Make sure the phone has enough free storage before installing.
+
 This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
 
 # Getting Started
