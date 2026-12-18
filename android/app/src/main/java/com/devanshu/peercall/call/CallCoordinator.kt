@@ -73,6 +73,7 @@ class CallCoordinator(private val context: Context, private val sink: Sink) : Ca
     check(phase == Phase.RINGING_IN) { "no_incoming_call" }
     sink.send(SignalingMessage.CallReject("declined"))
     phase = Phase.IDLE
+    sink.emit("callEnded", mapOf("reason" to "declined"))
   }
 
   suspend fun endCall() = withContext(dispatcher) {

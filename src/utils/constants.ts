@@ -1,0 +1,7 @@
+export const DEFAULT_PORT = 8890;
+export const ROOM_ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const ROOM_ID_LENGTH = 6;
+export const MAX_RECONNECT_ATTEMPTS = 5;
+export const TOAST_DURATION_MS = 3500;
+export const SERVICE_NAME_PREFIX = 'PeerCall · ';
+export const NOTIFICATIONS_MIN_API = 33;
