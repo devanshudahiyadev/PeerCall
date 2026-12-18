@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -40,6 +40,9 @@ class SignalingClient(private val deviceName: String) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val clientId = UUID.randomUUID().toString()
 
+  // Signalled when the network comes back, so a reconnect does not sit out the rest of its backoff.
+  private val networkKick = Channel<Unit>(Channel.CONFLATED)
+
   @Volatile private var userClosed = false
   @Volatile private var current: LineConnection? = null
   @Volatile private var pendingSocket: Socket? = null
@@ -65,6 +68,10 @@ class SignalingClient(private val deviceName: String) {
         }
       }
     }
+  }
+
+  fun networkAvailable() {
+    networkKick.trySend(Unit)
   }
 
   fun send(message: SignalingMessage): Boolean = current?.send(message) ?: false
@@ -114,10 +121,11 @@ class SignalingClient(private val deviceName: String) {
   }
 
   private suspend fun reconnect() {
+    networkKick.tryReceive()
     for ((index, wait) in BACKOFF_MS.withIndex()) {
       emit(State.RECONNECTING, attempt = index + 1)
-      delay(wait)
-      when (val outcome = establish()) {
+      withTimeoutOrNull(wait) { networkKick.receive() }
+      when (val outcome = establish(RECONNECT_CONNECT_TIMEOUT_MS)) {
         is Outcome.Ok -> return adopt(outcome)
         is Outcome.Rejected -> {
           onError?.invoke("join_error", outcome.reason)
@@ -129,12 +137,12 @@ class SignalingClient(private val deviceName: String) {
     emit(State.FAILED)
   }
 
-  private suspend fun establish(): Outcome {
+  private suspend fun establish(connectTimeoutMs: Int = CONNECT_TIMEOUT_MS): Outcome {
     val t = target
     val socket = Socket()
     pendingSocket = socket
     try {
-      socket.connect(InetSocketAddress(t.ip, t.port), CONNECT_TIMEOUT_MS)
+      socket.connect(InetSocketAddress(t.ip, t.port), connectTimeoutMs)
     } catch (e: IOException) {
       socket.close()
       return Outcome.Unreachable(e.message ?: "connect failed")
@@ -181,6 +189,7 @@ class SignalingClient(private val deviceName: String) {
 
   private companion object {
     const val CONNECT_TIMEOUT_MS = 5_000
+    const val RECONNECT_CONNECT_TIMEOUT_MS = 2_000
     const val HANDSHAKE_TIMEOUT_MS = 5_000L
     val BACKOFF_MS = longArrayOf(1_000, 2_000, 4_000, 8_000, 8_000)
   }

@@ -14,6 +14,12 @@ const EVENTS: (keyof PeerCallEventMap)[] = [
   'hostLost',
   'connectionState',
   'error',
+  'incomingCall',
+  'callAccepted',
+  'callRejected',
+  'callState',
+  'callEnded',
+  'mediaState',
 ];
 
 export const PeerCall: PeerCallNativeModule = {
@@ -23,6 +29,15 @@ export const PeerCall: PeerCallNativeModule = {
   stopDiscovery: () => native.stopDiscovery(),
   connectToHost: (ip, port, roomId) => native.connectToHost(ip, port, roomId),
   disconnect: () => native.disconnect(),
+  startLocalPreview: () => native.startLocalPreview(),
+  stopLocalPreview: () => native.stopLocalPreview(),
+  startVideoCall: () => native.startVideoCall(),
+  acceptCall: () => native.acceptCall(),
+  rejectCall: () => native.rejectCall(),
+  endCall: () => native.endCall(),
+  switchCamera: () => native.switchCamera(),
+  toggleMicrophone: () => native.toggleMicrophone(),
+  toggleCamera: () => native.toggleCamera(),
 };
 
 /** Subscribes the given handlers; the returned function removes all of them. */

@@ -40,6 +40,8 @@ class SignalingServer(private val hostName: String) {
     return target?.send(message) ?: false
   }
 
+  fun peerIp(): String? = synchronized(lock) { peer }?.remoteIp
+
   fun stop() {
     try {
       serverSocket?.close()
